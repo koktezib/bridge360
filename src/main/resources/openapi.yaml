@@ -1,0 +1,423 @@
+openapi: 3.0.3
+info:
+  title: Bridge360
+  version: 1.0.0
+servers:
+  - url: /
+tags:
+  - name: Компании
+  - name: Вакансии
+
+paths:
+  /api/companies:
+    get:
+      tags: [Компании]
+      operationId: listCompanies
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Company'
+              example:
+                - {company_id: 1, name: Альфа}
+                - {company_id: 2, name: Бета}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+
+  /api/vacancies:
+    get:
+      tags: [Вакансии]
+      operationId: listVacancies
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Vacancy'
+              example:
+                - vacancy_id: 1
+                  company_id: 1
+                  title: Java-разработчик
+                  specialization: Java
+                  min_experience_years: 3
+                  salary_budget_max: 200000
+                  description: null
+                  status: open
+                  created_at: '2026-12-17T09:00:00Z'
+                  closed_at: null
+                - vacancy_id: 2
+                  company_id: 2
+                  title: QA-инженер
+                  specialization: QA
+                  min_experience_years: 2
+                  salary_budget_max: 150000
+                  description: null
+                  status: open
+                  created_at: '2026-12-17T09:00:00Z'
+                  closed_at: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+
+    post:
+      tags: [Вакансии]
+      operationId: createVacancy
+      parameters:
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [company]}
+          example: company
+        - name: X-Company-Id
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVacancy'
+            example:
+              title: Разработчик платёжного сервиса
+              specialization: Java
+              min_experience_years: 2
+              salary_budget_max: 185000.50
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              schema: {type: string}
+              example: /api/vacancies/3
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vacancy'
+              example:
+                vacancy_id: 3
+                company_id: 1
+                title: Разработчик платёжного сервиса
+                specialization: Java
+                min_experience_years: 2
+                salary_budget_max: 185000.50
+                description: null
+                status: open
+                created_at: '2026-12-17T09:30:00Z'
+                closed_at: null
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                status: 400
+                message: Проверьте поля запроса
+                errors:
+                  title: Укажите название вакансии
+                  salary_budget_max: Бюджет должен быть больше нуля
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+
+  /api/vacancies/{id}:
+    get:
+      tags: [Вакансии]
+      operationId: getVacancy
+      parameters:
+        - $ref: '#/components/parameters/VacancyId'
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VacancyDetails'
+              example:
+                vacancy_id: 4
+                company_id: 1
+                title: Java-разработчик (демо)
+                specialization: Java
+                min_experience_years: 3
+                salary_budget_max: 210000
+                description: null
+                status: open
+                created_at: '2026-12-17T10:00:00Z'
+                closed_at: null
+                applications:
+                  - application_id: 1
+                    status: started
+                    candidate:
+                      candidate_id: 4
+                      name: Алексей Ким
+                      specialization: Java
+                      experience_years: 5
+                      salary_expectation: 180000
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example: {status: 403, message: Вакансия принадлежит другой компании, errors: {}}
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/vacancies/{id}/close:
+    patch:
+      tags: [Вакансии]
+      operationId: closeVacancy
+      parameters:
+        - $ref: '#/components/parameters/VacancyId'
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [recruiter]}
+          example: recruiter
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vacancy'
+              example:
+                vacancy_id: 4
+                company_id: 1
+                title: Java-разработчик (демо)
+                specialization: Java
+                min_experience_years: 3
+                salary_budget_max: 210000
+                description: null
+                status: closed
+                created_at: '2026-12-17T10:00:00Z'
+                closed_at: '2026-12-17T10:15:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                nobodyStarted:
+                  value: {status: 409, message: По вакансии ещё никто не вышел на работу, errors: {}}
+                alreadyClosed:
+                  value: {status: 409, message: Вакансия уже закрыта, errors: {}}
+
+components:
+  parameters:
+    Role:
+      name: X-Role
+      in: header
+      required: true
+      schema: {type: string, enum: [recruiter, company]}
+      example: recruiter
+    CompanyId:
+      name: X-Company-Id
+      in: header
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 1
+    VacancyId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 1
+
+  schemas:
+    Id:
+      type: integer
+      format: int64
+      minimum: 1
+    Experience:
+      type: integer
+      format: int32
+      minimum: 0
+    Salary:
+      type: number
+      minimum: 0
+      exclusiveMinimum: true
+    Title:
+      type: string
+      minLength: 1
+      maxLength: 160
+      pattern: '\S'
+    Specialization:
+      type: string
+      minLength: 1
+      maxLength: 120
+      pattern: '\S'
+    Description:
+      type: string
+      maxLength: 3000
+      nullable: true
+    Company:
+      type: object
+      required: [company_id, name]
+      properties:
+        company_id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+    CreateVacancy:
+      type: object
+      additionalProperties: false
+      required: [title, specialization, min_experience_years, salary_budget_max]
+      properties:
+        title:
+          $ref: '#/components/schemas/Title'
+        specialization:
+          $ref: '#/components/schemas/Specialization'
+        min_experience_years:
+          $ref: '#/components/schemas/Experience'
+        salary_budget_max:
+          $ref: '#/components/schemas/Salary'
+        description:
+          $ref: '#/components/schemas/Description'
+    Vacancy:
+      type: object
+      required:
+        - vacancy_id
+        - company_id
+        - title
+        - specialization
+        - min_experience_years
+        - salary_budget_max
+        - description
+        - status
+        - created_at
+        - closed_at
+      properties:
+        vacancy_id:
+          $ref: '#/components/schemas/Id'
+        company_id:
+          $ref: '#/components/schemas/Id'
+        title:
+          $ref: '#/components/schemas/Title'
+        specialization:
+          $ref: '#/components/schemas/Specialization'
+        min_experience_years:
+          $ref: '#/components/schemas/Experience'
+        salary_budget_max:
+          $ref: '#/components/schemas/Salary'
+        description:
+          $ref: '#/components/schemas/Description'
+        status:
+          type: string
+          enum: [open, closed]
+        created_at:
+          type: string
+          format: date-time
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+    VacancyDetails:
+      allOf:
+        - $ref: '#/components/schemas/Vacancy'
+        - type: object
+          required: [applications]
+          properties:
+            applications:
+              type: array
+              items:
+                $ref: '#/components/schemas/Application'
+    Application:
+      type: object
+      required: [application_id, status, candidate]
+      properties:
+        application_id:
+          $ref: '#/components/schemas/Id'
+        status:
+          type: string
+          enum: [proposed, accepted, rejected, offer_confirmed, started]
+        candidate:
+          $ref: '#/components/schemas/Candidate'
+    Candidate:
+      type: object
+      required: [candidate_id, name, specialization, experience_years, salary_expectation]
+      properties:
+        candidate_id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        specialization:
+          $ref: '#/components/schemas/Specialization'
+        experience_years:
+          $ref: '#/components/schemas/Experience'
+        salary_expectation:
+          $ref: '#/components/schemas/Salary'
+    ApiError:
+      type: object
+      required: [status, message, errors]
+      properties:
+        status:
+          type: integer
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example: {status: 400, message: Укажите одно значение заголовка X-Role, errors: {}}
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example: {status: 403, message: У этой роли нет прав на операцию, errors: {}}
+    CompanyNotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example: {status: 404, message: Компания не найдена, errors: {}}
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example: {status: 404, message: Вакансия не найдена, errors: {}}

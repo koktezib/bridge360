@@ -1,0 +1,63 @@
+name: bridge360
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bridge360
+      POSTGRES_USER: ${DB_USER:-bridge360}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-bridge360_local}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5436}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:${API_PORT:-8086}:8086"
+    environment:
+      API_HOST: 0.0.0.0
+      DB_URL: jdbc:postgresql://db:5432/bridge360
+      DB_USER: ${DB_USER:-bridge360}
+      DB_PASSWORD: ${DB_PASSWORD:-bridge360_local}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  test-db:
+    profiles: [test]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bridge360_test
+      POSTGRES_USER: tester
+      POSTGRES_PASSWORD: test_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tester -d bridge360_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  tests:
+    profiles: [test]
+    build:
+      context: .
+      target: build
+    depends_on:
+      test-db:
+        condition: service_healthy
+    environment:
+      TEST_DB_URL: jdbc:postgresql://test-db:5432/bridge360_test
+      TEST_DB_USER: tester
+      TEST_DB_PASSWORD: test_only
+    command: ["mvn", "-B", "-ntp", "-o", "test"]
+
+volumes:
+  pgdata:
