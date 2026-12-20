@@ -152,6 +152,76 @@ class VacancyApiTest {
         assertEquals(item, query("UPDATE relocation_items SET completed = TRUE WHERE id = ? RETURNING id", item));
     }
 
+    @Test
+    void recruiterCanCompleteChecklistAfterClosingVacancyAndRestart() throws Exception {
+        long vacancyId = vacancy(1);
+        long applicationId = application(vacancyId, candidate("Relocation test"), "started");
+        db.transaction(connection -> {
+            new com.bridge360.relocation.RelocationRepository(connection).createChecklist(applicationId);
+            return null;
+        });
+
+        String path = "/api/applications/" + applicationId + "/relocation";
+        var checklist = send(recruiter(path), 200);
+        assertEquals(4, checklist.size());
+        for (var item : checklist) assertFalse(item.get("completed").booleanValue());
+        String itemPath = path + "/" + checklist.get(0).get("item_id").asLong();
+        String completed = "{\"completed\":true}";
+        send(company(path, 1), 403);
+        send(company(itemPath, 1).method("PATCH", ofString(completed)), 403);
+        close(vacancyId, 200);
+        var updated = send(recruiter(itemPath).method("PATCH", ofString(completed)), 200);
+        assertTrue(updated.get("completed").booleanValue());
+        assertEquals(updated, send(recruiter(itemPath).method("PATCH", ofString(completed)), 200));
+
+        stop();
+        start();
+        var persisted = send(recruiter(path), 200);
+        assertEquals(4, persisted.size());
+        assertEquals(updated, persisted.get(0));
+    }
+
+    @Test
+    void analyticsCountsCurrentStatusesInTheRequestedScope() throws Exception {
+        String path = "/api/analytics/summary";
+        var beforeAll = send(recruiter(path), 200);
+        var beforeOwner = send(company(path, 1), 200);
+        var beforeOther = send(company(path, 2), 200);
+
+        long vacancyId = vacancy(1);
+        application(vacancyId, candidate("Analytics test"), "started");
+        close(vacancyId, 200);
+
+        var afterAll = send(recruiter(path), 200);
+        var afterOwner = send(company(path, 1), 200);
+        for (String counter : new String[]{"/vacancies/closed", "/applications/started"}) {
+            assertEquals(beforeAll.at(counter).asLong() + 1, afterAll.at(counter).asLong());
+            assertEquals(beforeOwner.at(counter).asLong() + 1, afterOwner.at(counter).asLong());
+        }
+        assertEquals(2, afterAll.get("vacancies").size());
+        assertEquals(5, afterAll.get("applications").size());
+        assertEquals(beforeOther, send(company(path, 2), 200));
+    }
+
+    @Test
+    void csvIncludesCurrentStatusAndRejectsOtherCompanies() throws Exception {
+        long vacancyId = vacancy(1);
+        long candidateId = candidate("CSV test");
+        long applicationId = application(vacancyId, candidateId, "accepted");
+        String path = VACANCIES + "/" + vacancyId + "/applications.csv";
+        var export = HTTP.send(recruiter(path).build(), HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, export.statusCode());
+        assertEquals("text/csv; charset=utf-8", export.headers().firstValue("Content-Type").orElseThrow());
+        assertEquals("attachment; filename=vacancy-" + vacancyId + "-applications.csv",
+                export.headers().firstValue("Content-Disposition").orElseThrow());
+        assertEquals("application_id,candidate_id,status\r\n"
+                + applicationId + "," + candidateId + ",accepted\r\n", export.body());
+        assertEquals(export.body(), HTTP.send(company(path, 1).build(),
+                HttpResponse.BodyHandlers.ofString()).body());
+        send(company(path, 2), 403);
+    }
+
     private static HttpRequest.Builder request(String path) {
         return HttpRequest.newBuilder(URI.create("http://localhost:" + server.getAddress().getPort() + path))
                 .timeout(Duration.ofSeconds(10));
