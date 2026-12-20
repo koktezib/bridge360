@@ -2,6 +2,7 @@ package com.bridge360;
 
 import com.bridge360.access.Actor;
 import com.bridge360.access.Role;
+import com.bridge360.analytics.AnalyticsRepository;
 import com.bridge360.application.ApplicationRepository;
 import com.bridge360.common.ApiException;
 import com.bridge360.common.Json;
@@ -59,6 +60,11 @@ final class ApiHandler implements HttpHandler {
         companies.checkExists(actor);
         String path = exchange.getRequestURI().getPath();
         String method = exchange.getRequestMethod();
+        if (path.equals("/api/analytics/summary")) {
+            requireMethod(exchange, "GET");
+            return Response.ok(new AnalyticsRepository(conn).summarize(actor.companyId()));
+        }
+
         if (path.equals("/api/companies")) {
             requireMethod(exchange, "GET");
             return Response.ok(companies.list(actor));

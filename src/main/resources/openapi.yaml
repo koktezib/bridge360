@@ -300,6 +300,26 @@ paths:
         '404':
           description: Application or checklist item not found
 
+  /api/analytics/summary:
+    get:
+      operationId: getAnalyticsSummary
+      description: Counts current statuses. Recruiters see all data and companies see only their own.
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '200':
+          description: Counts by vacancy and application status
+          content:
+            application/json:
+              example:
+                vacancies: {open: 2, closed: 0}
+                applications: {proposed: 0, accepted: 0, rejected: 0, offer_confirmed: 0, started: 0}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+
 components:
   parameters:
     Role:
