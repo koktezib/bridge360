@@ -1,9 +1,13 @@
 package com.bridge360.application;
 
 import com.bridge360.candidate.CandidateRepository;
+import com.bridge360.relocation.CreateRelocationRequest;
+import com.bridge360.relocation.RelocationItem;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,15 +16,6 @@ public final class ApplicationRepository {
 
     public ApplicationRepository(Connection connection) {
         this.connection = connection;
-    }
-
-    public boolean exists(long applicationId) throws SQLException {
-        try (var statement = connection.prepareStatement("SELECT 1 FROM applications WHERE id = ?")) {
-            statement.setLong(1, applicationId);
-            try (var rows = statement.executeQuery()) {
-                return rows.next();
-            }
-        }
     }
 
     public boolean hasStarted(long vacancyId) throws SQLException {
@@ -46,8 +41,11 @@ public final class ApplicationRepository {
             try (var rows = statement.executeQuery()) {
                 var applications = new ArrayList<ApplicationView>();
                 while (rows.next()) {
-                    applications.add(new ApplicationView(rows.getLong("id"), rows.getString("status"),
-                            CandidateRepository.readCandidate(rows)));
+                    applications.add(
+                            new ApplicationView(
+                                    rows.getLong("id"),
+                                    rows.getString("status"),
+                                    CandidateRepository.readCandidate(rows)));
                 }
                 return applications;
             }
@@ -64,12 +62,37 @@ public final class ApplicationRepository {
             try (var rows = statement.executeQuery()) {
                 var events = new ArrayList<ApplicationHistory>();
                 while (rows.next()) {
-                    events.add(new ApplicationHistory(rows.getLong("id"), rows.getString("previous_status"),
-                            rows.getString("new_status"), rows.getString("actor_role"),
-                            rows.getObject("actor_company_id", Long.class), rows.getString("note"),
-                            rows.getTimestamp("changed_at").toInstant()));
+                    events.add(
+                            new ApplicationHistory(
+                                    rows.getLong("id"),
+                                    rows.getString("previous_status"),
+                                    rows.getString("new_status"),
+                                    rows.getString("actor_role"),
+                                    rows.getObject("actor_company_id",
+                                            Long.class),
+                                    rows.getString("note"),
+                                    rows.getTimestamp("changed_at").toInstant()));
                 }
                 return events;
+            }
+        }
+    }
+
+    ApplicationView insert(long vacancyId, CreateApplicationRequest input) throws SQLException {
+        String sql = """
+                INSERT INTO applications (vacancy_id, candidate_id, status, created_at)
+                VALUES (?, ?, ?, ?) RETURNING *
+                """;
+        try (var query = connection.prepareStatement(sql)) {
+            query.setLong(1, vacancyId);
+            query.setLong(2, input.candidate_id());
+            query.setString(3, input.status());
+            query.setTimestamp(4, Timestamp.from(input.createdAt()));
+            try (var rows = query.executeQuery()) {
+                rows.next();
+                return new ApplicationView(
+                        rows.getLong("id"),
+                        rows.getString("status"), null);
             }
         }
     }
