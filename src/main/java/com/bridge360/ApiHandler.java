@@ -14,6 +14,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Map;
@@ -23,7 +24,7 @@ import java.util.regex.Pattern;
 
 final class ApiHandler implements HttpHandler {
     private static final Logger LOG = Logger.getLogger(ApiHandler.class.getName());
-    private static final Pattern VACANCY = Pattern.compile("/api/vacancies/([^/]+)(/close)?");
+    private static final Pattern VACANCY = Pattern.compile("/api/vacancies/([^/]+)(/close|/applications\\.csv)?");
     private static final Pattern RELOCATION = Pattern.compile("/api/applications/([^/]+)/relocation(?:/([^/]+))?");
     private static final int BODY_LIMIT = 65536;
     private final Database database;
@@ -43,7 +44,17 @@ final class ApiHandler implements HttpHandler {
                 if (response.location() != null) {
                     exchange.getResponseHeaders().set("Location", response.location());
                 }
-                Json.send(exchange, response.status(), response.body());
+                if (response.body() instanceof CsvDownload csv) {
+                    var headers = exchange.getResponseHeaders();
+                    headers.set("Content-Type", "text/csv; charset=utf-8");
+                    headers.set("Content-Disposition", "attachment; filename=" + csv.filename());
+                    headers.set("Cache-Control", "no-store");
+                    byte[] bytes = csv.content().getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(response.status(), bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                } else {
+                    Json.send(exchange, response.status(), response.body());
+                }
             } catch (ApiException e) {
                 Json.send(exchange, e.status(), Map.of("status", e.status(), "message", e.getMessage(),
                         "errors", e.errors()));
@@ -115,6 +126,17 @@ final class ApiHandler implements HttpHandler {
                 requireMethod(exchange, "GET");
                 return Response.ok(vacancies.details(actor, id));
             }
+            if (match.group(2).equals("/applications.csv")) {
+                requireMethod(exchange, "GET");
+                var details = vacancies.details(actor, id);
+                var csv = new StringBuilder("application_id,candidate_id,status\r\n");
+                for (var application : details.applications()) {
+                    csv.append(application.applicationId()).append(',')
+                            .append(application.candidate().candidateId()).append(',')
+                            .append(application.status()).append("\r\n");
+                }
+                return Response.ok(new CsvDownload("vacancy-" + id + "-applications.csv", csv.toString()));
+            }
             requireMethod(exchange, "PATCH");
             if (body.length != 0) throw new ApiException(400, "Закрытие вакансии не требует тела запроса");
             return Response.ok(vacancies.close(actor, id));
@@ -129,6 +151,9 @@ final class ApiHandler implements HttpHandler {
     private static ApiException methodError(HttpExchange exchange, String allowed) {
         exchange.getResponseHeaders().set("Allow", allowed);
         return new ApiException(405, "Метод не поддерживается для этого адреса");
+    }
+
+    private record CsvDownload(String filename, String content) {
     }
 
     private record Response(int status, Object body, String location) {

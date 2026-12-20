@@ -320,6 +320,37 @@ paths:
         '404':
           $ref: '#/components/responses/CompanyNotFound'
 
+  /api/vacancies/{vacancyId}/applications.csv:
+    get:
+      operationId: exportVacancyApplications
+      description: Downloads candidate IDs and their current application statuses for an accessible vacancy.
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+        - name: vacancyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: CSV file. An empty vacancy produces a header row.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+              example: attachment; filename=vacancy-1-applications.csv
+          content:
+            text/csv:
+              schema: {type: string}
+              example: |
+                application_id,candidate_id,status
+                1,1,started
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Vacancy or company not found
+
 components:
   parameters:
     Role:
