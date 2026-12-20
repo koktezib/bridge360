@@ -234,6 +234,123 @@ paths:
                 alreadyClosed:
                   value: {status: 409, message: Вакансия уже закрыта, errors: {}}
 
+  /api/applications/{applicationId}/relocation:
+    get:
+      operationId: getRelocationChecklist
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - &relocationApplicationId
+          name: applicationId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Checklist available to the recruiter. Empty before offer confirmation.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: &relocationItem
+                  type: object
+                  properties:
+                    item_id: {type: integer, format: int64}
+                    item_order: {type: integer}
+                    title: {type: string}
+                    completed: {type: boolean}
+              example: [{item_id: 1, item_order: 1, title: Work permit, completed: false}]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Application not found
+
+  /api/applications/{applicationId}/relocation/{itemId}:
+    patch:
+      operationId: completeRelocationItem
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - *relocationApplicationId
+        - name: itemId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [completed]
+              properties:
+                completed: {type: boolean, enum: [true]}
+            example: {completed: true}
+      responses:
+        '200':
+          description: Item marked complete by the recruiter
+          content:
+            application/json:
+              schema: *relocationItem
+              example: {item_id: 1, item_order: 1, title: Work permit, completed: true}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Application or checklist item not found
+
+  /api/analytics/summary:
+    get:
+      operationId: getAnalyticsSummary
+      description: Counts current statuses. Recruiters see all data and companies see only their own.
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '200':
+          description: Counts by vacancy and application status
+          content:
+            application/json:
+              example:
+                vacancies: {open: 2, closed: 0}
+                applications: {proposed: 0, accepted: 0, rejected: 0, offer_confirmed: 0, started: 0}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+
+  /api/vacancies/{vacancyId}/applications.csv:
+    get:
+      operationId: exportVacancyApplications
+      description: Downloads candidate IDs and their current application statuses for an accessible vacancy.
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+        - name: vacancyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: CSV file. An empty vacancy produces a header row.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+              example: attachment; filename=vacancy-1-applications.csv
+          content:
+            text/csv:
+              schema: {type: string}
+              example: |
+                application_id,candidate_id,status
+                1,1,started
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Vacancy or company not found
+
 components:
   parameters:
     Role:
