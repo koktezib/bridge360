@@ -234,6 +234,72 @@ paths:
                 alreadyClosed:
                   value: {status: 409, message: Вакансия уже закрыта, errors: {}}
 
+  /api/applications/{applicationId}/relocation:
+    get:
+      operationId: getRelocationChecklist
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - &relocationApplicationId
+          name: applicationId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Checklist available to the recruiter. Empty before offer confirmation.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: &relocationItem
+                  type: object
+                  properties:
+                    item_id: {type: integer, format: int64}
+                    item_order: {type: integer}
+                    title: {type: string}
+                    completed: {type: boolean}
+              example: [{item_id: 1, item_order: 1, title: Work permit, completed: false}]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Application not found
+
+  /api/applications/{applicationId}/relocation/{itemId}:
+    patch:
+      operationId: completeRelocationItem
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - *relocationApplicationId
+        - name: itemId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [completed]
+              properties:
+                completed: {type: boolean, enum: [true]}
+            example: {completed: true}
+      responses:
+        '200':
+          description: Item marked complete by the recruiter
+          content:
+            application/json:
+              schema: *relocationItem
+              example: {item_id: 1, item_order: 1, title: Work permit, completed: true}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Application or checklist item not found
+
 components:
   parameters:
     Role:

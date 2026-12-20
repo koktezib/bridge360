@@ -14,6 +14,15 @@ public final class ApplicationRepository {
         this.connection = connection;
     }
 
+    public boolean exists(long applicationId) throws SQLException {
+        try (var statement = connection.prepareStatement("SELECT 1 FROM applications WHERE id = ?")) {
+            statement.setLong(1, applicationId);
+            try (var rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
     public boolean hasStarted(long vacancyId) throws SQLException {
         String sql = "SELECT 1 FROM applications WHERE vacancy_id = ? AND status = 'started' LIMIT 1";
         try (var statement = connection.prepareStatement(sql)) {

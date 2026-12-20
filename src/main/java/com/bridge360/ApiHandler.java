@@ -2,9 +2,11 @@ package com.bridge360;
 
 import com.bridge360.access.Actor;
 import com.bridge360.access.Role;
+import com.bridge360.application.ApplicationRepository;
 import com.bridge360.common.ApiException;
 import com.bridge360.common.Json;
 import com.bridge360.company.CompanyRepository;
+import com.bridge360.relocation.RelocationRepository;
 import com.bridge360.vacancy.CreateVacancyRequest;
 import com.bridge360.vacancy.VacancyService;
 import com.sun.net.httpserver.HttpExchange;
@@ -21,6 +23,7 @@ import java.util.regex.Pattern;
 final class ApiHandler implements HttpHandler {
     private static final Logger LOG = Logger.getLogger(ApiHandler.class.getName());
     private static final Pattern VACANCY = Pattern.compile("/api/vacancies/([^/]+)(/close)?");
+    private static final Pattern RELOCATION = Pattern.compile("/api/applications/([^/]+)/relocation(?:/([^/]+))?");
     private static final int BODY_LIMIT = 65536;
     private final Database database;
 
@@ -59,6 +62,31 @@ final class ApiHandler implements HttpHandler {
         if (path.equals("/api/companies")) {
             requireMethod(exchange, "GET");
             return Response.ok(companies.list(actor));
+        }
+
+        var relocation = RELOCATION.matcher(path);
+        if (relocation.matches()) {
+            actor.requireRole(Role.RECRUITER);
+            long applicationId = Actor.positiveId(relocation.group(1), "application_id");
+            var items = new RelocationRepository(conn);
+            if (relocation.group(2) == null) {
+                requireMethod(exchange, "GET");
+                if (!new ApplicationRepository(conn).exists(applicationId)) {
+                    throw new ApiException(404, "Application not found");
+                }
+                return Response.ok(items.listForApplication(applicationId));
+            }
+
+            requireMethod(exchange, "PATCH");
+            long itemId = Actor.positiveId(relocation.group(2), "item_id");
+            var request = Json.parse(body);
+            if (request == null || !request.isObject() || !request.path("completed").isBoolean()
+                    || !request.path("completed").booleanValue()) {
+                throw new ApiException(400, "Expected completed to be true");
+            }
+            var item = items.markCompleted(applicationId, itemId);
+            if (item == null) throw new ApiException(404, "Relocation item not found");
+            return Response.ok(item);
         }
 
         var vacancies = new VacancyService(conn);

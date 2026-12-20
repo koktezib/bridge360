@@ -34,6 +34,22 @@ public final class RelocationRepository {
         }
     }
 
+    public RelocationItem markCompleted(long applicationId, long itemId) throws SQLException {
+        String sql = """
+                UPDATE relocation_items SET completed = TRUE
+                WHERE application_id = ? AND id = ?
+                RETURNING id, item_order, title, completed
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, applicationId);
+            statement.setLong(2, itemId);
+            try (var rows = statement.executeQuery()) {
+                return rows.next() ? new RelocationItem(rows.getLong("id"), rows.getInt("item_order"),
+                        rows.getString("title"), rows.getBoolean("completed")) : null;
+            }
+        }
+    }
+
     public List<RelocationItem> listForApplication(long applicationId) throws SQLException {
         String sql = """
                 SELECT id, item_order, title, completed FROM relocation_items
