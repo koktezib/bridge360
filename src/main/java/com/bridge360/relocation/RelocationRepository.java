@@ -12,6 +12,28 @@ public final class RelocationRepository {
         this.connection = connection;
     }
 
+    public void createChecklist(long applicationId) throws SQLException {
+        var titles = List.of(
+                "Разрешение на работу",
+                "Виза",
+                "Жильё",
+                "Первичное обустройство"
+        );
+        String sql = """
+                INSERT INTO relocation_items (application_id, item_order, title, completed)
+                VALUES (?, ?, ?, FALSE)
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < titles.size(); i++) {
+                statement.setLong(1, applicationId);
+                statement.setInt(2, i + 1);
+                statement.setString(3, titles.get(i));
+                statement.addBatch();
+            }
+            statement.executeBatch();
+        }
+    }
+
     public List<RelocationItem> listForApplication(long applicationId) throws SQLException {
         String sql = """
                 SELECT id, item_order, title, completed FROM relocation_items
