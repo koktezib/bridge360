@@ -351,6 +351,247 @@ paths:
         '404':
           description: Vacancy or company not found
 
+  /api/applications/{vacancyId}:
+    post:
+      tags: [Предложение]
+      operationId: createApplication
+      parameters:
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [recruiter]}
+          example: recruiter
+        - name: vacancyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApplication'
+            example:
+              candidate_id: 1
+              status: proposed
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vacancy'
+              example:
+                applicationId: 4
+                status: proposed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Вакансия или кандидат не найдены
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                nobodyStarted:
+                  value: {status: 409, message: Дубликат предложения для кандидата, errors: {}}
+
+  /api/applications/{vacancyId}/hasStarted:
+    get:
+      tags: [Предложение]
+      operationId: hasStarted
+      parameters:
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [recruiter]}
+          example: recruiter
+        - name: vacancyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HasStarted'
+              example:
+                status: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Вакансия не найдена
+
+  /api/applications/{vacancyId}/listForVacancy:
+    get:
+      tags: [Предложение]
+      operationId: listForVacancy
+      parameters:
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [recruiter]}
+          example: recruiter
+        - name: vacancyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vacancy'
+              example:
+                applicationId: 4
+                status: closed
+                candidate:
+                  candidate_id: 4
+                  name: Алексей Ким
+                  specialization: Java
+                  experience_years: 5
+                  salary_expectation: 180000
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Вакансия не найдена
+
+  /api/applications/{vacancyId}/history:
+    get:
+      tags: [Предложение]
+      operationId: history
+      parameters:
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [recruiter]}
+          example: recruiter
+        - name: vacancyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vacancy'
+              example:
+                applicationId: 4
+                status: closed
+                candidate:
+                  candidate_id: 4
+                  name: Алексей Ким
+                  specialization: Java
+                  experience_years: 5
+                  salary_expectation: 180000
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Вакансия не найдена
+
+  /api/relocations/{application_id}:
+    get:
+      tags: [Релокации]
+      operationId: getRelocation
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [recruiter]}
+          example: recruiter
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RelocationDetails'
+              example:
+                id: 1
+                application_id: 1
+                item_order: 3
+                title: Java-разработчик (демо)
+                completed: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example: {status: 403, message: Вакансия принадлежит другой компании, errors: {}}
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Релокации]
+      operationId: createRelocation
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+        - name: X-Role
+          in: header
+          required: true
+          schema: {type: string, enum: [recruiter]}
+          example: recruiter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRelocation'
+            example:
+              item_order: 2
+              title: Выход на работу
+              completed: true
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              schema: {type: string}
+              example: /api/relocations/3
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateRelocation'
+              example:
+                id: 1
+                application_id: 1
+                item_order: 2
+                title: Выход на работу
+                completed: true
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                status: 400
+                message: Проверьте поля запроса
+                errors:
+                  title: Укажите название релокации
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+
 components:
   parameters:
     Role:
@@ -367,6 +608,20 @@ components:
       example: 1
     VacancyId:
       name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 1
+    ApplicationId:
+      name: application_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+      example: 1
+    RelocationId:
+      name: application_id
       in: path
       required: true
       schema:
@@ -496,6 +751,78 @@ components:
           $ref: '#/components/schemas/Experience'
         salary_expectation:
           $ref: '#/components/schemas/Salary'
+
+    CreateApplication:
+      type: object
+      required: [candidate_id]
+      properties:
+        candidate_id:
+          $ref: '#/components/schemas/Id'
+        status:
+          type: string
+          enum: [proposed, accepted, rejected, offer_confirmed, started]
+    RelocationDetails:
+      type: object
+      required: [id, application_id]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        application_id:
+          $ref: '#/components/schemas/Id'
+        item_order:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+        completed:
+          type: boolean
+    CreateRelocation:
+      type: object
+      required: [application_id]
+      properties:
+        application_id:
+          $ref: '#/components/schemas/Id'
+        item_order:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+        completed:
+          type: boolean
+    HasStarted:
+      type: object
+      required: [vacancy_id]
+      properties:
+        status:
+          type: boolean
+    ApplicationView:
+      type: object
+      required: [application_id]
+      properties:
+        application_id:
+          $ref: '#/components/schemas/Id'
+        status:
+          type: string
+        candidate:
+          $ref: '#/components/schemas/Candidate'
+    ApplicationHistory:
+      type: object
+      required: [id]
+      properties:
+        application_id:
+          $ref: '#/components/schemas/Id'
+        previousStatus:
+          type: string
+        newStatus:
+          type: string
+        actorRole:
+          type: string
+        actorCompanyId:
+          $ref: '#/components/schemas/Id'
+        note:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+
     ApiError:
       type: object
       required: [status, message, errors]

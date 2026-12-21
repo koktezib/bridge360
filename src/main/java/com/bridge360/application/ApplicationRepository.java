@@ -4,6 +4,7 @@ import com.bridge360.candidate.CandidateRepository;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -70,6 +71,25 @@ public final class ApplicationRepository {
                             rows.getTimestamp("changed_at").toInstant()));
                 }
                 return events;
+            }
+        }
+    }
+
+    ApplicationView insert(long vacancyId, CreateApplicationRequest input) throws SQLException {
+        String sql = """
+                INSERT INTO applications (vacancy_id, candidate_id, status, created_at)
+                VALUES (?, ?, ?, ?) RETURNING *
+                """;
+        try (var query = connection.prepareStatement(sql)) {
+            query.setLong(1, vacancyId);
+            query.setLong(2, input.candidate_id());
+            query.setString(3, input.status());
+            query.setTimestamp(4, Timestamp.from(input.createdAt()));
+            try (var rows = query.executeQuery()) {
+                rows.next();
+                return new ApplicationView(
+                        rows.getLong("id"),
+                        rows.getString("status"), null);
             }
         }
     }
