@@ -1,5 +1,7 @@
 package com.bridge360.candidate;
 
+import com.bridge360.common.ApiException;
+
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -10,6 +12,17 @@ public final class CandidateRepository {
 
     public CandidateRepository(Connection connection) {
         this.connection = connection;
+    }
+
+    public Candidate find(long id, boolean forUpdate) throws SQLException {
+        String sql = "SELECT * FROM candidates WHERE id = ?" + (forUpdate ? " FOR UPDATE" : "");
+        try (var query = connection.prepareStatement(sql)) {
+            query.setLong(1, id);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new ApiException(404, "Кандидат не найден");
+                return read(rows);
+            }
+        }
     }
 
     public Optional<Candidate> findForCompany(long candidateId, long companyId) throws SQLException {
@@ -34,6 +47,12 @@ public final class CandidateRepository {
     public static Candidate readCandidate(ResultSet row) throws SQLException {
         return new Candidate(row.getLong("candidate_id"), row.getString("full_name"),
                 row.getString("specialization"), row.getInt("experience_years"),
+                row.getBigDecimal("expected_salary"));
+    }
+
+    private static Candidate read(ResultSet row) throws SQLException {
+        return new Candidate(row.getLong("id"), row.getString("full_name"), row.getString("specialization"),
+                row.getInt("experience_years"),
                 row.getBigDecimal("expected_salary"));
     }
 }
