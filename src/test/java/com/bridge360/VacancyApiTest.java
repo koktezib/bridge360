@@ -339,6 +339,54 @@ class VacancyApiTest {
         if (expected == 200) assertEquals(status, result.get("status").asText());
     }
 
+    @Test
+    void createsCandidateAndScopesCardToCompaniesWithProposals() throws Exception {
+        String path = "/api/candidates";
+        String payload = """
+                {"name":"Matching test","specialization":" java ","experience_years":0,"salary_expectation":100.5}
+                """;
+        send(post(company(path, 1), payload), 403);
+        send(post(recruiter(path), payload.replace("100.5", "0")), 400);
+        var created = send(post(recruiter(path), payload), 201);
+        long id = created.get("candidate_id").asLong();
+        assertTrue(id > 0);
+        assertEquals("java", created.get("specialization").asText());
+        assertEquals(created, send(recruiter(path + "/" + id), 200));
+        send(company(path + "/" + id, 1), 403);
+        application(vacancy(1), id, "proposed");
+        assertEquals(created, send(company(path + "/" + id, 1), 200));
+        send(company(path + "/" + id, 2), 403);
+    }
+
+    @Test
+    void matchesOpenVacancyAndOrdersEqualScoresByCandidateId() throws Exception {
+        long vacancyId = vacancy(1);
+        long first = candidate("Match first");
+        long second = candidate("Match second");
+        String path = VACANCIES + "/" + vacancyId + "/matches";
+        send(company(path, 1), 403);
+        var matches = send(recruiter(path), 200);
+        long previousId = 0;
+        int previousScore = 4;
+        var matched = new java.util.ArrayList<Long>();
+        for (var match : matches) {
+            long id = match.at("/candidate/candidate_id").asLong();
+            int score = match.get("score").asInt();
+            assertTrue(score < previousScore || (score == previousScore && id > previousId));
+            previousScore = score;
+            previousId = id;
+            if (id == first || id == second) {
+                matched.add(id);
+                assertEquals(3, score);
+                assertEquals(3, match.get("criteria").size());
+            }
+        }
+        assertEquals(java.util.List.of(first, second), matched);
+        application(vacancyId, first, "started");
+        close(vacancyId, 200);
+        send(recruiter(path), 409);
+    }
+
     private static HttpRequest.Builder request(String path) {
         return HttpRequest.newBuilder(URI.create("http://localhost:" + server.getAddress().getPort() + path))
                 .timeout(Duration.ofSeconds(10));
