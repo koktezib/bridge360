@@ -545,6 +545,70 @@ paths:
         - $ref: '#/components/parameters/ApplicationId'
       responses: *checklistResponses
 
+  /api/candidates:
+    post:
+      operationId: createCandidate
+      parameters:
+        - $ref: '#/components/parameters/Role'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: {name: Example Candidate, specialization: Java, experience_years: 3, salary_expectation: 150000}
+      responses:
+        '201':
+          description: Candidate created by a recruiter
+          content:
+            application/json:
+              example: {candidate_id: 1, name: Example Candidate, specialization: Java, experience_years: 3, salary_expectation: 150000}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/candidates/{id}:
+    get:
+      operationId: getCandidate
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/CompanyId'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Candidate card visible to the recruiter or a company with a proposal
+          content:
+            application/json:
+              example: {candidate_id: 1, name: Example Candidate, specialization: Java, experience_years: 3, salary_expectation: 150000}
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Candidate or company not found
+
+  /api/vacancies/{id}/matches:
+    get:
+      operationId: matchCandidates
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Candidates sorted by score descending and candidate ID ascending
+          content:
+            application/json:
+              example:
+                - candidate: {candidate_id: 1, name: Example Candidate, specialization: Java, experience_years: 3, salary_expectation: 150000}
+                  score: 3
+                  criteria:
+                    - {name: specialization, points: 1, explanation: Java vs Java}
+                    - {name: experience, points: 1, explanation: '3 years, required at least 3'}
+                    - {name: salary, points: 1, explanation: '150000, budget up to 200000'}
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Vacancy not found
+        '409':
+          description: Vacancy is closed
+
 components:
   parameters:
     Role:

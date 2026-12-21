@@ -6,6 +6,9 @@ import com.bridge360.analytics.AnalyticsRepository;
 import com.bridge360.application.ApplicationService;
 import com.bridge360.application.ChangeStatusRequest;
 import com.bridge360.application.CreateApplicationRequest;
+import com.bridge360.candidate.CandidateMatch;
+import com.bridge360.candidate.CandidateRepository;
+import com.bridge360.candidate.CreateCandidateRequest;
 import com.bridge360.common.ApiException;
 import com.bridge360.common.Json;
 import com.bridge360.company.CompanyRepository;
@@ -19,6 +22,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -26,7 +30,8 @@ import java.util.regex.Pattern;
 
 final class ApiHandler implements HttpHandler {
     private static final Logger LOG = Logger.getLogger(ApiHandler.class.getName());
-    private static final Pattern VACANCY = Pattern.compile("/api/vacancies/([^/]+)(/close|/applications\\.csv)?");
+    private static final Pattern VACANCY = Pattern.compile("/api/vacancies/([^/]+)(/close|/matches|/applications\\.csv)?");
+    private static final Pattern CANDIDATE = Pattern.compile("/api/candidates/([^/]+)");
     private static final Pattern RELOCATION = Pattern.compile("/api/applications/([^/]+)/relocation(?:/([^/]+))?");
     private static final Pattern RELOCATION_LIST = Pattern.compile("/api/relocations/([^/]+)");
     private static final Pattern APPLICATION = Pattern.compile(
@@ -107,6 +112,24 @@ final class ApiHandler implements HttpHandler {
             return Response.ok(service.markCompleted(actor, applicationId, itemId));
         }
 
+        var candidates = new CandidateRepository(conn);
+        if (path.equals("/api/candidates")) {
+            requireMethod(exchange, "POST");
+            actor.requireRole(Role.RECRUITER);
+            var candidate = candidates.insert(CreateCandidateRequest.parse(Json.parse(body)));
+            return new Response(201, candidate, path + "/" + candidate.candidateId());
+        }
+        var candidatePath = CANDIDATE.matcher(path);
+        if (candidatePath.matches()) {
+            requireMethod(exchange, "GET");
+            long id = Actor.positiveId(candidatePath.group(1), "candidate_id");
+            var candidate = candidates.find(id);
+            if (actor.role() == Role.COMPANY && candidates.findForCompany(id, actor.companyId()).isEmpty()) {
+                throw new ApiException(403, "Candidate has not been proposed to this company");
+            }
+            return Response.ok(candidate);
+        }
+
         var vacancies = new VacancyService(conn);
         if (path.equals("/api/vacancies")) {
             if (method.equals("GET")) return Response.ok(vacancies.list(actor));
@@ -126,6 +149,17 @@ final class ApiHandler implements HttpHandler {
             if (match.group(2) == null) {
                 requireMethod(exchange, "GET");
                 return Response.ok(vacancies.details(actor, id));
+            }
+            if (match.group(2).equals("/matches")) {
+                requireMethod(exchange, "GET");
+                actor.requireRole(Role.RECRUITER);
+                var vacancy = vacancies.get(actor, id);
+                if (!"open".equals(vacancy.status())) throw new ApiException(409, "Vacancy is closed");
+                return Response.ok(candidates.list().stream()
+                        .map(candidate -> CandidateMatch.evaluate(candidate, vacancy))
+                        .sorted(Comparator.comparingInt(CandidateMatch::score).reversed()
+                                .thenComparingLong(result -> result.candidate().candidateId()))
+                        .toList());
             }
             if (match.group(2).equals("/applications.csv")) {
                 requireMethod(exchange, "GET");
