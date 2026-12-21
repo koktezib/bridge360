@@ -17,20 +17,52 @@ class VacancyInputTest {
 
     @Test
     void reportsMissingFields() {
-        assertInvalidFields("{}");
+        assertInvalidFields("{}", REQUIRED);
     }
 
     @Test
     void rejectsBlankTextNegativeExperienceAndZeroBudget() {
         assertInvalidFields("""
                 {"title":" ", "specialization":"", "min_experience_years":-1, "salary_budget_max":0}
-                """);
+                """, REQUIRED);
     }
 
-    private static void assertInvalidFields(String body) {
+    @Test
+    void rejectsOnlyNonBreakingSpacesInRequiredFields() {
+        assertInvalidFields("""
+                {"title":" \\u00a0 ", "specialization":"\\u202f\\u2007",
+                 "min_experience_years":0, "salary_budget_max":100}
+                """, Set.of("title", "specialization"));
+    }
+
+    @Test
+    void rejectsUnpairedSurrogatesBeforeSaving() {
+        assertInvalidFields("""
+                {"title":"QA\\ud800", "specialization":"\\udc00Java", "description":"A\\ud800B",
+                 "min_experience_years":0, "salary_budget_max":100}
+                """, Set.of("title", "specialization", "description"));
+    }
+
+    @Test
+    void trimsOnlyOuterSpacesAndPreservesUnicode() {
+        var vacancy = parse("""
+                {"title":"\\u00a0Инженер\\u00a0QA ", "specialization":" \\u202fJava\\u2007",
+                 "description":"\\u00a0Тесты \\ud83d\\ude80\\u00a0",
+                 "min_experience_years":0, "salary_budget_max":100}
+                """);
+        assertEquals("Инженер\u00a0QA", vacancy.title());
+        assertEquals("Java", vacancy.specialization());
+        assertEquals("Тесты 🚀", vacancy.description());
+    }
+
+    private static CreateVacancyRequest parse(String body) {
         var input = Json.parse(body.getBytes(StandardCharsets.UTF_8));
-        var error = assertThrows(ApiException.class, () -> CreateVacancyRequest.parse(input));
+        return CreateVacancyRequest.parse(input);
+    }
+
+    private static void assertInvalidFields(String body, Set<String> expected) {
+        var error = assertThrows(ApiException.class, () -> parse(body));
         assertEquals(400, error.status());
-        assertEquals(REQUIRED, error.errors().keySet());
+        assertEquals(expected, error.errors().keySet());
     }
 }

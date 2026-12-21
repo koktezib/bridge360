@@ -4,7 +4,9 @@ import com.bridge360.common.ApiException;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
 public record CreateVacancyRequest(String title, String specialization, int minExperienceYears,
@@ -18,16 +20,16 @@ public record CreateVacancyRequest(String title, String specialization, int minE
         body.fieldNames().forEachRemaining(name -> {
             if (!FIELDS.contains(name)) errors.put(name, "Неизвестное поле");
         });
-        String title = body.path("title").textValue();
-        String specialization = body.path("specialization").textValue();
+        String title = readText(body, "title", 160, errors);
+        String specialization = readText(body, "specialization", 120, errors);
+        String description = readText(body, "description", 3000, errors);
         var experience = body.path("min_experience_years");
         var salary = body.path("salary_budget_max");
-        String description = body.path("description").textValue();
 
-        if (title == null || title.isBlank()) errors.put("title", "Укажите название вакансии");
-        else if (!validText(title, 160)) errors.put("title", "Укажите текст до 160 символов");
-        if (specialization == null || specialization.isBlank()) errors.put("specialization", "Укажите специализацию");
-        else if (!validText(specialization, 120)) errors.put("specialization", "Укажите текст до 120 символов");
+        if (title == null || title.isEmpty()) errors.putIfAbsent("title", "Укажите название вакансии");
+        if (specialization == null || specialization.isEmpty()) {
+            errors.putIfAbsent("specialization", "Укажите специализацию");
+        }
         if (!experience.isIntegralNumber() || !experience.canConvertToInt() || experience.intValue() < 0) {
             errors.put("min_experience_years", "Укажите целое число лет от нуля");
         }
@@ -37,15 +39,29 @@ public record CreateVacancyRequest(String title, String specialization, int minE
                 || (long) salary.decimalValue().precision() - salary.decimalValue().scale() > 131072) {
             errors.put("salary_budget_max", "Сумма выходит за диапазон NUMERIC в PostgreSQL");
         }
-        if (body.hasNonNull("description") && (description == null || !validText(description, 3000))) {
-            errors.put("description", "Укажите текст до 3000 символов");
-        }
         if (!errors.isEmpty()) throw new ApiException(400, "Проверьте поля запроса", errors);
-        return new CreateVacancyRequest(title.strip(), specialization.strip(), experience.intValue(),
-                salary.decimalValue(), description == null ? null : description.strip());
+        return new CreateVacancyRequest(title, specialization, experience.intValue(), salary.decimalValue(), description);
     }
 
-    private static boolean validText(String value, int limit) {
-        return value.indexOf(0) == -1 && value.codePointCount(0, value.length()) <= limit;
+    private static String readText(JsonNode body, String field, int limit, Map<String, String> errors) {
+        if (!body.hasNonNull(field)) return null;
+        String value = body.get(field).textValue();
+        if (value == null || value.codePointCount(0, value.length()) > limit) {
+            errors.put(field, "Укажите текст до " + limit + " символов");
+            return null;
+        }
+        if (value.indexOf(0) >= 0 || !StandardCharsets.UTF_8.newEncoder().canEncode(value)) {
+            errors.put(field, "Текст содержит недопустимые символы");
+            return null;
+        }
+        int start = 0;
+        int end = value.length();
+        while (start < end && isSpace(value.charAt(start))) start++;
+        while (end > start && isSpace(value.charAt(end - 1))) end--;
+        return value.substring(start, end);
+    }
+
+    private static boolean isSpace(char ch) {
+        return Character.isWhitespace(ch) || Character.isSpaceChar(ch);
     }
 }
