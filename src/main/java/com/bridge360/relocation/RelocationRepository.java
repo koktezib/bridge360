@@ -1,7 +1,6 @@
 package com.bridge360.relocation;
 
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,31 +66,5 @@ public final class RelocationRepository {
                 return items;
             }
         }
-    }
-
-
-    RelocationItem insert(long application_id, CreateRelocationRequest input) throws SQLException {
-        String sql = """
-                INSERT INTO relocation_items (application_id, item_order, title, completed)
-                VALUES (?, ?, ?, ?) RETURNING *
-                """;
-        try (var query = connection.prepareStatement(sql)) {
-            query.setLong(1, application_id);
-            query.setLong(2, input.itemOrder());
-            query.setString(3, input.title());
-            query.setBoolean(4, input.competed());
-            try (var rows = query.executeQuery()) {
-                rows.next();
-                return read(rows);
-            }
-        }
-    }
-
-    private static RelocationItem read(ResultSet row) throws SQLException {
-        return new RelocationItem(
-                row.getLong("id"),
-                row.getInt("item_order"),
-                row.getString("title"),
-                row.getBoolean("completed"));
     }
 }

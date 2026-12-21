@@ -14,13 +14,16 @@ public final class CandidateRepository {
         this.connection = connection;
     }
 
-    public Candidate find(long id, boolean forUpdate) throws SQLException {
-        String sql = "SELECT * FROM candidates WHERE id = ?" + (forUpdate ? " FOR UPDATE" : "");
+    public Candidate find(long id) throws SQLException {
+        String sql = """
+                SELECT id AS candidate_id, full_name, specialization, experience_years, expected_salary
+                FROM candidates WHERE id = ?
+                """;
         try (var query = connection.prepareStatement(sql)) {
             query.setLong(1, id);
             try (var rows = query.executeQuery()) {
                 if (!rows.next()) throw new ApiException(404, "Кандидат не найден");
-                return read(rows);
+                return readCandidate(rows);
             }
         }
     }
@@ -47,12 +50,6 @@ public final class CandidateRepository {
     public static Candidate readCandidate(ResultSet row) throws SQLException {
         return new Candidate(row.getLong("candidate_id"), row.getString("full_name"),
                 row.getString("specialization"), row.getInt("experience_years"),
-                row.getBigDecimal("expected_salary"));
-    }
-
-    private static Candidate read(ResultSet row) throws SQLException {
-        return new Candidate(row.getLong("id"), row.getString("full_name"), row.getString("specialization"),
-                row.getInt("experience_years"),
                 row.getBigDecimal("expected_salary"));
     }
 }

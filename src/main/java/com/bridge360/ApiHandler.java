@@ -3,19 +3,14 @@ package com.bridge360;
 import com.bridge360.access.Actor;
 import com.bridge360.access.Role;
 import com.bridge360.analytics.AnalyticsRepository;
-import com.bridge360.application.ApplicationRepository;
 import com.bridge360.application.ApplicationService;
+import com.bridge360.application.ChangeStatusRequest;
 import com.bridge360.application.CreateApplicationRequest;
-import com.bridge360.candidate.Candidate;
-import com.bridge360.candidate.CandidateService;
 import com.bridge360.common.ApiException;
 import com.bridge360.common.Json;
 import com.bridge360.company.CompanyRepository;
-import com.bridge360.relocation.CreateRelocationRequest;
-import com.bridge360.relocation.RelocationRepository;
 import com.bridge360.relocation.RelocationService;
 import com.bridge360.vacancy.CreateVacancyRequest;
-import com.bridge360.vacancy.Vacancy;
 import com.bridge360.vacancy.VacancyService;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -33,10 +28,9 @@ final class ApiHandler implements HttpHandler {
     private static final Logger LOG = Logger.getLogger(ApiHandler.class.getName());
     private static final Pattern VACANCY = Pattern.compile("/api/vacancies/([^/]+)(/close|/applications\\.csv)?");
     private static final Pattern RELOCATION = Pattern.compile("/api/applications/([^/]+)/relocation(?:/([^/]+))?");
-    private static final Pattern APPLICATIONS_CREATE = Pattern.compile("/api/applications/([^/]+)?");
-    private static final Pattern APPLICATIONS_HAS_STARTED = Pattern.compile("/api/applications/([^/]+)(/hasStarted)?");
-    private static final Pattern APPLICATIONS_LIST_FOR_VACANCY = Pattern.compile("/api/applications/([^/]+)(/listForVacancy)?");
-    private static final Pattern APPLICATIONS_HISTORY = Pattern.compile("/api/applications/([^/]+)(/history)?");
+    private static final Pattern RELOCATION_LIST = Pattern.compile("/api/relocations/([^/]+)");
+    private static final Pattern APPLICATION = Pattern.compile(
+            "/api/applications/([^/]+)(?:/(hasStarted|listForVacancy|history|status))?");
     private static final int BODY_LIMIT = 65536;
     private final Database database;
 
@@ -93,28 +87,24 @@ final class ApiHandler implements HttpHandler {
         }
 
         var relocation = RELOCATION.matcher(path);
-        if (relocation.matches()) {
+        var alias = RELOCATION_LIST.matcher(path);
+        boolean checklist = relocation.matches();
+        if (checklist || alias.matches()) {
             actor.requireRole(Role.RECRUITER);
-            long applicationId = Actor.positiveId(relocation.group(1), "application_id");
-            var items = new RelocationRepository(conn);
-            if (relocation.group(2) == null) {
+            long applicationId = Actor.positiveId(checklist ? relocation.group(1) : alias.group(1), "application_id");
+            var service = new RelocationService(conn);
+            if (!checklist || relocation.group(2) == null) {
                 requireMethod(exchange, "GET");
-                if (!new ApplicationRepository(conn).exists(applicationId)) {
-                    throw new ApiException(404, "Application not found");
-                }
-                return Response.ok(items.listForApplication(applicationId));
+                return Response.ok(service.listForApplication(actor, applicationId));
             }
-
             requireMethod(exchange, "PATCH");
             long itemId = Actor.positiveId(relocation.group(2), "item_id");
             var request = Json.parse(body);
-            if (request == null || !request.isObject() || !request.path("completed").isBoolean()
+            if (request == null || !request.isObject() || request.size() != 1
                     || !request.path("completed").booleanValue()) {
-                throw new ApiException(400, "Expected completed to be true");
+                throw new ApiException(400, "Передайте поле completed со значением true");
             }
-            var item = items.markCompleted(applicationId, itemId);
-            if (item == null) throw new ApiException(404, "Relocation item not found");
-            return Response.ok(item);
+            return Response.ok(service.markCompleted(actor, applicationId, itemId));
         }
 
         var vacancies = new VacancyService(conn);
@@ -153,79 +143,32 @@ final class ApiHandler implements HttpHandler {
             return Response.ok(vacancies.close(actor, id));
         }
 
-        // applications endpoint
-        var applications = new ApplicationService(conn);
-        if (path.startsWith("/api/applications")) {
-            match = APPLICATIONS_CREATE.matcher(path);
-            if (match.matches()) {
-                long id = Actor.positiveId(match.group(1), "ID вакансии");
-                Vacancy vacancy = vacancies.get(actor, id);
-
-                if (method.equals("POST")) {
-                    try {
-                        return Response.ok(applications.create(actor, vacancy.vacancyId(), CreateApplicationRequest.parse(Json.parse(body))));
-                    } catch (SQLException sqlexc) {
-                        if (sqlexc.getMessage().contains("applications_vacancy_id_candidate_id_key")) {
-                            // предложение уже создано раннее
-                            throw new ApiException(409, "Дубликат предложения для кандидата");
-                        }
-                    }
-                } else {
-                    throw new ApiException(405, "Метод не поддерживается для этого адреса");
-                }
+        var application = APPLICATION.matcher(path);
+        if (application.matches()) {
+            var service = new ApplicationService(conn);
+            String action = application.group(2);
+            if (action == null) {
+                requireMethod(exchange, "POST");
+                actor.requireRole(Role.RECRUITER);
+                long vacancyId = Actor.positiveId(application.group(1), "vacancy_id");
+                return Response.ok(service.create(actor, vacancyId, CreateApplicationRequest.parse(Json.parse(body))));
+            }
+            if (action.equals("status")) {
+                requireMethod(exchange, "PATCH");
+                long applicationId = Actor.positiveId(application.group(1), "application_id");
+                var change = ChangeStatusRequest.parse(Json.parse(body));
+                return Response.ok(service.changeStatus(actor, applicationId, change));
             }
 
-            match = APPLICATIONS_HAS_STARTED.matcher(path);
-            if (match.matches()) {
-                long id = Actor.positiveId(match.group(1), "ID вакансии");
-                Vacancy vacancy = vacancies.get(actor, id);
-
-                if (method.equals("GET")) {
-                    return Response.ok(applications.hasStarted(vacancy.vacancyId()));
-                } else {
-                    throw new ApiException(405, "Метод не поддерживается для этого адреса");
-                }
+            requireMethod(exchange, "GET");
+            if (action.equals("history")) {
+                long applicationId = Actor.positiveId(application.group(1), "application_id");
+                return Response.ok(service.history(actor, applicationId));
             }
-
-            match = APPLICATIONS_LIST_FOR_VACANCY.matcher(path);
-            if (match.matches()) {
-                long id = Actor.positiveId(match.group(1), "ID вакансии");
-                Vacancy vacancy = vacancies.get(actor, id);
-
-                if (method.equals("GET")) {
-                    return Response.ok(applications.listForVacancy(vacancy.vacancyId()));
-                } else {
-                    throw new ApiException(405, "Метод не поддерживается для этого адреса");
-                }
-            }
-
-            match = APPLICATIONS_HISTORY.matcher(path);
-            if (match.matches()) {
-                long id = Actor.positiveId(match.group(1), "ID вакансии");
-                Vacancy vacancy = vacancies.get(actor, id);
-
-                if (method.equals("GET")) {
-                    return Response.ok(applications.history(vacancy.vacancyId()));
-                } else {
-                    throw new ApiException(405, "Метод не поддерживается для этого адреса");
-                }
-            }
-        }
-
-        // relocations endpoint
-        var relocations = new RelocationService(conn);
-        if (path.startsWith("/api/relocations")) {
-            match = RELOCATION.matcher(path);
-            if (match.matches()) {
-                long id = Actor.positiveId(match.group(1), "ID предоложения");
-
-                if (method.equals("GET")) {
-                    return Response.ok(relocations.listForApplication(id));
-                }
-                if (method.equals("POST")) {
-                    return Response.ok(relocations.create(actor, id, CreateRelocationRequest.parse(Json.parse(body))));
-                }
-            }
+            long vacancyId = Actor.positiveId(application.group(1), "vacancy_id");
+            return Response.ok(action.equals("hasStarted")
+                    ? service.hasStarted(actor, vacancyId)
+                    : service.listForVacancy(actor, vacancyId));
         }
 
         throw new ApiException(404, "Маршрут не найден");

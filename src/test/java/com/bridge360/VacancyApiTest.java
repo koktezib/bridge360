@@ -15,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 
 import static java.net.http.HttpRequest.BodyPublishers.noBody;
 import static java.net.http.HttpRequest.BodyPublishers.ofString;
@@ -25,6 +26,7 @@ class VacancyApiTest {
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String VACANCIES = "/api/vacancies";
+    private static final String APPLICATIONS = "/api/applications/";
     private static final String VACANCY = """
             {
               "title": "Java-разработчик",
@@ -220,6 +222,121 @@ class VacancyApiTest {
         assertEquals(export.body(), HTTP.send(company(path, 1).build(),
                 HttpResponse.BodyHandlers.ofString()).body());
         send(company(path, 2), 403);
+    }
+
+    @Test
+    void onlyRecruiterCanProposeAnExistingCandidateOnce() throws Exception {
+        long vacancyId = vacancy(1);
+        long candidateId = candidate("Елена");
+        String path = APPLICATIONS + vacancyId;
+        var body = JSON.createObjectNode().put("candidate_id", candidateId);
+        send(post(company(path, 1), body.toString()), 403);
+        send(post(recruiter(path), body.deepCopy().put("status", "started").toString()), 400);
+        send(post(recruiter(path), body.deepCopy().put("candidate_id", candidateId + 0.5).toString()), 400);
+        send(post(recruiter(path), body.deepCopy().put("candidate_id", Long.MAX_VALUE).toString()), 404);
+        send(post(recruiter(APPLICATIONS + Long.MAX_VALUE), body.toString()), 404);
+
+        long id = propose(vacancyId, candidateId);
+        send(post(recruiter(path), body.put("status", "proposed").toString()), 409);
+        var list = send(company(path + "/listForVacancy", 1), 200);
+        assertEquals(1, list.size());
+        assertEquals(id, list.at("/0/application_id").asLong());
+        assertEquals(1, send(recruiter(APPLICATIONS + id + "/history"), 200).size());
+    }
+
+    @Test
+    void offerCreatesOneChecklistAndRecordsTheHiringSteps() throws Exception {
+        long vacancyId = vacancy(1);
+        String path = APPLICATIONS + propose(vacancyId, candidate("Борис"));
+        String status = path + "/status";
+        String relocation = path + "/relocation";
+        change(company(status, 1), "offer_confirmed", 409);
+        change(company(status, 1), "accepted", 200);
+        change(recruiter(status), "offer_confirmed", 403);
+        assertEquals(0, send(recruiter(relocation), 200).size());
+        change(company(status, 1), "offer_confirmed", 200);
+        var items = send(recruiter(relocation), 200);
+        assertEquals(List.of("Разрешение на работу", "Виза", "Жильё", "Первичное обустройство"),
+                items.findValuesAsText("title"));
+        for (var item : items) assertFalse(item.get("completed").booleanValue());
+        var history = send(recruiter(path + "/history"), 200);
+        change(company(status, 1), "offer_confirmed", 409);
+        assertEquals(items, send(recruiter(relocation), 200));
+        assertEquals(history, send(recruiter(path + "/history"), 200));
+        change(company(status, 1), "started", 403);
+        change(recruiter(status), "started", 200);
+        close(vacancyId, 200);
+        var events = send(company(path + "/history", 1), 200);
+        assertEquals(List.of("proposed", "accepted", "offer_confirmed", "started"),
+                events.findValuesAsText("new_status"));
+        assertEquals(List.of("recruiter", "company", "company", "recruiter"),
+                events.findValuesAsText("actor_role"));
+    }
+
+    @Test
+    void rejectionRequiresAReasonAndIsFinal() throws Exception {
+        String path = APPLICATIONS + propose(vacancy(2), candidate("София"));
+        String status = path + "/status";
+        change(company(status, 2), "rejected", 400);
+        var body = JSON.createObjectNode().put("status", "rejected");
+        send(patch(company(status, 2), body.put("reason", "  ").toString()), 400);
+        send(patch(company(status, 2), body.put("reason", "Недостаточно опыта").toString()), 200);
+        change(company(status, 2), "accepted", 409);
+        var history = send(company(path + "/history", 2), 200);
+        assertEquals(2, history.size());
+        assertEquals("proposed", history.at("/1/previous_status").asText());
+        assertEquals("rejected", history.at("/1/new_status").asText());
+        assertEquals("Недостаточно опыта", history.at("/1/note").asText());
+        assertEquals(2, history.at("/1/actor_company_id").asLong());
+    }
+
+    @Test
+    void historyAndDecisionsBelongToTheOwnerOfTheActualVacancy() throws Exception {
+        long vacancyId = vacancy(1);
+        send(company(APPLICATIONS + vacancyId + "/listForVacancy", 2), 403);
+        send(company(APPLICATIONS + vacancyId + "/hasStarted", 2), 403);
+        for (String name : List.of("Денис", "Нина")) {
+            long id = propose(vacancyId, candidate(name));
+            String path = APPLICATIONS + id;
+            send(company(path + "/history", 2), 403);
+            change(company(path + "/status", 2), "accepted", 403);
+            var history = send(company(path + "/history", 1), 200);
+            assertEquals(1, history.size());
+            assertEquals(id, history.at("/0/application_id").asLong());
+        }
+    }
+
+    @Test
+    void closedVacancyRejectsProposalsAndStatusChanges() throws Exception {
+        long vacancyId = vacancy(1);
+        application(vacancyId, candidate("Олег"), "started");
+        String path = APPLICATIONS + propose(vacancyId, candidate("Роман"));
+        close(vacancyId, 200);
+        var before = send(recruiter(VACANCIES + "/" + vacancyId), 200);
+        String body = JSON.createObjectNode().put("candidate_id", candidate("Яна")).toString();
+        send(post(recruiter(APPLICATIONS + vacancyId), body), 409);
+        change(company(path + "/status", 1), "accepted", 409);
+        assertEquals(before, send(recruiter(VACANCIES + "/" + vacancyId), 200));
+        assertEquals(1, send(recruiter(path + "/history"), 200).size());
+    }
+
+    private static long propose(long vacancyId, long candidateId) throws Exception {
+        String body = JSON.createObjectNode().put("candidate_id", candidateId).toString();
+        var created = send(post(recruiter(APPLICATIONS + vacancyId), body), 200);
+        assertEquals("proposed", created.get("status").asText());
+        assertEquals(vacancyId, created.get("vacancy_id").asLong());
+        assertEquals(candidateId, created.get("candidate_id").asLong());
+        assertEquals(candidateId, created.at("/candidate/candidate_id").asLong());
+        return created.get("application_id").asLong();
+    }
+
+    private static HttpRequest.Builder patch(HttpRequest.Builder request, String body) {
+        return request.header("Content-Type", "application/json").method("PATCH", ofString(body));
+    }
+
+    private static void change(HttpRequest.Builder request, String status, int expected) throws Exception {
+        var result = send(patch(request, JSON.createObjectNode().put("status", status).toString()), expected);
+        if (expected == 200) assertEquals(status, result.get("status").asText());
     }
 
     private static HttpRequest.Builder request(String path) {
